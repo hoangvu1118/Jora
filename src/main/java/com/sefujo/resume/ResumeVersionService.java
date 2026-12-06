@@ -114,6 +114,16 @@ public class ResumeVersionService {
         resumeService.getOwnedResume(userId, resumeId);
 
         List<ResumeVersion> versions = resumeVersionRepository.findAllWithJobByResumeIdAndType(resumeId, type);
+        return toVersionSummaryResponses(versions);
+    }
+
+    // The Tailored CVs page lists copies from every resume, so they stay visible after a resume is archived.
+    public List<VersionSummaryResponse> listAllVersions(Long userId, ResumeVersionType type) {
+        List<ResumeVersion> versions = resumeVersionRepository.findAllWithJobByUserIdAndType(userId, type);
+        return toVersionSummaryResponses(versions);
+    }
+
+    private List<VersionSummaryResponse> toVersionSummaryResponses(List<ResumeVersion> versions) {
         List<VersionSummaryResponse> result = new ArrayList<>();
         for (ResumeVersion version : versions) {
             result.add(toVersionSummaryResponse(version));
@@ -133,8 +143,11 @@ public class ResumeVersionService {
             companyName = job.getCompany().getName();
         }
 
+        Resume resume = version.getResume();
         return new VersionSummaryResponse(
                 version.getId(),
+                resume.getId(),
+                resume.isArchived(),
                 version.getEditStatus(),
                 jobId,
                 jobTitle,

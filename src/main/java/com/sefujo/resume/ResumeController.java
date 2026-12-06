@@ -43,6 +43,15 @@ public class ResumeController {
         return ResponseEntity.ok(response);
     }
 
+    // Example: GET /api/v1/resume/versions?type=TAILORED
+    // Versions from ALL the user's resumes, archived ones too (resumeArchived = true), newest first.
+    @GetMapping("/versions")
+    public ResponseEntity<List<VersionSummaryResponse>> listAllVersions(@RequestParam ResumeVersionType type) {
+        long userId = userService.getCurrentUserId();
+        List<VersionSummaryResponse> response = resumeVersionService.listAllVersions(userId, type);
+        return ResponseEntity.ok(response);
+    }
+
     @PostMapping("/{resumeId}/extract")
     public ResponseEntity<String> extractResume(@PathVariable long resumeId) {
         long userId = userService.getCurrentUserId();

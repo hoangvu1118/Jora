@@ -13,10 +13,11 @@ public interface ResumeVersionRepository extends JpaRepository<ResumeVersion, Lo
     Optional<ResumeVersion> findByResumeIdAndJobIdAndType(Long resumeId, Long jobId, ResumeVersionType type);
     Optional<ResumeVersion> findByIdAndResumeIdAndResumeUserId(Long versionId, Long resumeId, Long userId);
 
-    // LEFT JOIN FETCH loads the job and company in the same query (a BASE version has no job),
+    // The JOIN FETCHes load the resume, job and company in the same query (a BASE version has no job),
     // so building the list doesn't run one extra query per version.
     @Query("""
            SELECT v FROM ResumeVersion v
+           JOIN FETCH v.resume
            LEFT JOIN FETCH v.job j
            LEFT JOIN FETCH j.company
            WHERE v.resume.id = :resumeId AND v.type = :type
@@ -24,4 +25,16 @@ public interface ResumeVersionRepository extends JpaRepository<ResumeVersion, Lo
            """)
     List<ResumeVersion> findAllWithJobByResumeIdAndType(@Param("resumeId") Long resumeId,
                                                         @Param("type") ResumeVersionType type);
+
+    // Every version of this type across ALL of the user's resumes, archived ones included.
+    @Query("""
+           SELECT v FROM ResumeVersion v
+           JOIN FETCH v.resume r
+           LEFT JOIN FETCH v.job j
+           LEFT JOIN FETCH j.company
+           WHERE r.user.id = :userId AND v.type = :type
+           ORDER BY v.createdAt DESC
+           """)
+    List<ResumeVersion> findAllWithJobByUserIdAndType(@Param("userId") Long userId,
+                                                      @Param("type") ResumeVersionType type);
 }
