@@ -1,9 +1,13 @@
 package com.sefujo.resume;
 
+import com.sefujo.resume.dto.CurrentResumeResponse;
 import com.sefujo.resume.dto.ResumeVersionBriefResponse;
 import com.sefujo.resume.dto.TailoredResult;
+import com.sefujo.resume.dto.UpdateVersionContentRequest;
 import com.sefujo.resume.dto.UploadResumeResponse;
+import com.sefujo.resume.dto.VersionSummaryResponse;
 import com.sefujo.user.UserService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -11,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.List;
 import java.util.Optional;
 
 @RestController
@@ -28,6 +33,14 @@ public class ResumeController {
         long userId = userService.getCurrentUserId();
         UploadResumeResponse response = resumeService.uploadResume(userId, file);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    // The app calls this on start, to find the user's CV after a page reload. 404 = no active resume.
+    @GetMapping("/current")
+    public ResponseEntity<CurrentResumeResponse> getCurrentResume() {
+        long userId = userService.getCurrentUserId();
+        CurrentResumeResponse response = resumeVersionService.getCurrentResume(userId);
+        return ResponseEntity.ok(response);
     }
 
     @PostMapping("/{resumeId}/extract")
@@ -60,6 +73,32 @@ public class ResumeController {
         long userId = userService.getCurrentUserId();
         ResumeVersionBriefResponse response = resumeVersionService.getResumeVersion(userId, resumeId, versionId);
         return ResponseEntity.status(HttpStatus.OK).body(response);
+    }
+
+    // Example: GET /api/v1/resume/5/versions?type=TAILORED  (newest first)
+    @GetMapping("/{resumeId}/versions")
+    public ResponseEntity<List<VersionSummaryResponse>> listVersions(
+            @PathVariable long resumeId, @RequestParam ResumeVersionType type) {
+        long userId = userService.getCurrentUserId();
+        List<VersionSummaryResponse> response = resumeVersionService.listVersions(userId, resumeId, type);
+        return ResponseEntity.ok(response);
+    }
+
+    @PutMapping("/{resumeId}/versions/{versionId}")
+    public ResponseEntity<ResumeVersionBriefResponse> updateVersionContent(
+            @PathVariable long resumeId, @PathVariable long versionId,
+            @Valid @RequestBody UpdateVersionContentRequest request) {
+        long userId = userService.getCurrentUserId();
+        ResumeVersionBriefResponse response = resumeVersionService.updateVersionContent(userId, resumeId, versionId, request.content());
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/{resumeId}/versions/{versionId}/final")
+    public ResponseEntity<ResumeVersionBriefResponse> markVersionFinal(
+            @PathVariable long resumeId, @PathVariable long versionId) {
+        long userId = userService.getCurrentUserId();
+        ResumeVersionBriefResponse response = resumeVersionService.markVersionFinal(userId, resumeId, versionId);
+        return ResponseEntity.ok(response);
     }
 
     @PostMapping("/{resumeId}/archive")

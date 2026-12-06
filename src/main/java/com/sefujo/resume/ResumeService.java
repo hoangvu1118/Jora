@@ -39,6 +39,11 @@ public class ResumeService {
                 .orElseThrow(() -> new ResourceNotFound("Cannot found resume for this Ids"));
     }
 
+    public Resume getCurrentResume(Long userId) {
+        return resumeRepository.findFirstByUserIdAndArchivedAtIsNullOrderByCreatedAtDesc(userId)
+                .orElseThrow(() -> new ResourceNotFound("You have no active resume"));
+    }
+
     public Resume getActiveResume(Long userId, Long resumeId) {
         Resume resume = getOwnedResume(userId, resumeId);
         checkResumeArchive(resume);
