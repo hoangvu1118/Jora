@@ -7,8 +7,10 @@ import com.sefujo.job.entity.Job;
 import com.sefujo.job.repository.JobRepository;
 import com.sefujo.resume.content.ResumeContent;
 import com.sefujo.resume.content.TailorSection;
+import com.sefujo.resume.dto.CurrentResumeResponse;
 import com.sefujo.resume.dto.ResumeVersionBriefResponse;
 import com.sefujo.resume.dto.TailoredResult;
+import com.sefujo.resume.dto.VersionSummaryResponse;
 import com.sefujo.resume.entity.Resume;
 import com.sefujo.resume.entity.ResumeVersion;
 import com.sefujo.resume.extractor.LLMLock;
@@ -18,6 +20,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 @Component
@@ -76,10 +80,91 @@ public class ResumeVersionService {
         return Optional.of(toResumeVersionBriefResponse(version.get()));
     }
 
-    public ResumeVersionBriefResponse getResumeVersion(Long userId, Long resumeId, Long versionId) {
-        ResumeVersion version = resumeVersionRepository.findByIdAndResumeIdAndResumeUserId(versionId, resumeId, userId)
+    private ResumeVersion getOwnedVersion(Long userId, Long resumeId, Long versionId) {
+        return resumeVersionRepository.findByIdAndResumeIdAndResumeUserId(versionId, resumeId, userId)
                 .orElseThrow(() -> new ResourceNotFound("Cannot found resume version for this Ids"));
+    }
+
+    public ResumeVersionBriefResponse getResumeVersion(Long userId, Long resumeId, Long versionId) {
+        ResumeVersion version = getOwnedVersion(userId, resumeId, versionId);
         return toResumeVersionBriefResponse(version);
+    }
+
+    // Lives here (not in ResumeService) because it needs the BASE version too,
+    // and ResumeService must not depend on this class.
+    public CurrentResumeResponse getCurrentResume(Long userId) {
+        Resume resume = resumeService.getCurrentResume(userId);
+
+        ResumeVersionBriefResponse baseVersion = null;
+        Optional<ResumeVersion> base = resumeVersionRepository.findByResumeIdAndType(resume.getId(), ResumeVersionType.BASE);
+        if (base.isPresent()) {
+            baseVersion = toResumeVersionBriefResponse(base.get());
+        }
+
+        return new CurrentResumeResponse(
+                resume.getId(),
+                resume.getFileName(),
+                resume.getCreatedAt(),
+                baseVersion
+        );
+    }
+
+    // Reading is allowed on an archived resume, so this uses getOwnedResume (not getActiveResume)
+    public List<VersionSummaryResponse> listVersions(Long userId, Long resumeId, ResumeVersionType type) {
+        resumeService.getOwnedResume(userId, resumeId);
+
+        List<ResumeVersion> versions = resumeVersionRepository.findAllWithJobByResumeIdAndType(resumeId, type);
+        List<VersionSummaryResponse> result = new ArrayList<>();
+        for (ResumeVersion version : versions) {
+            result.add(toVersionSummaryResponse(version));
+        }
+        return result;
+    }
+
+    private VersionSummaryResponse toVersionSummaryResponse(ResumeVersion version) {
+        Long jobId = null;
+        String jobTitle = null;
+        String companyName = null;
+
+        Job job = version.getJob();
+        if (job != null) {
+            jobId = job.getId();
+            jobTitle = job.getTitle();
+            companyName = job.getCompany().getName();
+        }
+
+        return new VersionSummaryResponse(
+                version.getId(),
+                version.getEditStatus(),
+                jobId,
+                jobTitle,
+                companyName,
+                version.getCreatedAt()
+        );
+    }
+
+    // DRAFT -> FINAL. Marking a FINAL version again changes nothing, so it just returns it.
+    public ResumeVersionBriefResponse markVersionFinal(Long userId, Long resumeId, Long versionId) {
+        resumeService.getActiveResume(userId, resumeId);
+        ResumeVersion version = getOwnedVersion(userId, resumeId, versionId);
+
+        version.submit();
+        ResumeVersion saved = resumeVersionRepository.saveAndFlush(version);
+        return toResumeVersionBriefResponse(saved);
+    }
+
+    // A DRAFT edit overwrites the same row. A FINAL version is locked, so the edit gets 409.
+    public ResumeVersionBriefResponse updateVersionContent(Long userId, Long resumeId, Long versionId, ResumeContent content) {
+        resumeService.getActiveResume(userId, resumeId);
+        ResumeVersion version = getOwnedVersion(userId, resumeId, versionId);
+
+        if (version.getEditStatus() == ResumeVersionStatus.FINAL) {
+            throw new ConflictException("This CV is final, so it can't be edited");
+        }
+
+        version.updateContent(content);
+        ResumeVersion saved = resumeVersionRepository.saveAndFlush(version);
+        return toResumeVersionBriefResponse(saved);
     }
 
     private ResumeContent toResumeContent(ResumeContent resumeContent, TailorSection tailorSection) {
